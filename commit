@@ -1,7 +1,520 @@
-echo "# prisoner-s-dilemma" >> README.md
-git init
-git add README.md
-git commit -m "first commit"
-git branch -M main
-git remote add origin https://github.com/anjaliipe25-owl/prisoner-s-dilemma.git
-git push -u origin main
+import os
+import random
+from dataclasses import dataclass
+from typing import Dict, Tuple, List, Optional
+
+import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+
+# Actions
+C = "C"  # Cooperate / moderate use
+D = "D"  # Defect / overuse
+
+Payoff = Tuple[int, int]
+PayoffMatrix = Dict[Tuple[str, str], Payoff]
+
+
+@dataclass
+class GameResult:
+    matrix: PayoffMatrix
+    history: List[dict]
+    final_scores: Tuple[int, int]
+    first_coop_run_start: Optional[int]
+    avg_payoff_per_player: float
+
+
+def play_round(a1: str, a2: str, matrix: PayoffMatrix) -> Payoff:
+    return matrix[(a1, a2)]
+
+
+def adaptive_strategy(current_action: str, my_score: int, other_score: int) -> str:
+    """Switch if I'm behind, otherwise keep doing what I'm doing."""
+    if my_score < other_score:
+        return D if current_action == C else C
+    return current_action
+
+
+def first_coop_run(history: List[dict], min_run_len: int = 5) -> Optional[int]:
+    """First round with at least min_run_len consecutive (C, C)."""
+    n = len(history)
+    if n == 0 or min_run_len <= 0:
+        return None
+
+    for start in range(0, n - min_run_len + 1):
+        all_coop = True
+        for offset in range(min_run_len):
+            step = history[start + offset]
+            if not (step["p1_action"] == C and step["p2_action"] == C):
+                all_coop = False
+                break
+        if all_coop:
+            return history[start]["round"]
+    return None
+
+
+def run_game(matrix: PayoffMatrix, rounds: int = 100, start_action: str = D, noise_rate: float = 0.0) -> GameResult:
+    """Run a repeated tragedy-of-the-commons game for a given payoff matrix.
+
+    start_action: initial action for both players (C or D)
+    noise_rate: probability each round that a player's intended action flips.
+    """
+    p1_action = start_action
+    p2_action = start_action
+    p1_score = 0
+    p2_score = 0
+    history: List[dict] = []
+
+    for r in range(1, rounds + 1):
+        # Intended actions from strategy
+        intended_p1 = p1_action
+        intended_p2 = p2_action
+
+        # Optional noise
+        noisy_p1 = intended_p1
+        noisy_p2 = intended_p2
+        if random.random() < noise_rate:
+            noisy_p1 = C if intended_p1 == D else D
+        if random.random() < noise_rate:
+            noisy_p2 = C if intended_p2 == D else D
+
+        p1_pay, p2_pay = play_round(noisy_p1, noisy_p2, matrix)
+        p1_score += p1_pay
+        p2_score += p2_pay
+
+        history.append(
+            {
+                "round": r,
+                "p1_action": noisy_p1,
+                "p2_action": noisy_p2,
+                "p1_payoff": p1_pay,
+                "p2_payoff": p2_pay,
+                "p1_score": p1_score,
+                "p2_score": p2_score,
+            }
+        )
+
+        # Update intended actions based on scores
+        p1_action = adaptive_strategy(p1_action, p1_score, p2_score)
+        p2_action = adaptive_strategy(p2_action, p2_score, p1_score)
+
+    coop_start = first_coop_run(history, min_run_len=5)
+    avg_total = (p1_score + p2_score) / rounds
+    avg_per_player = avg_total / 2.0
+
+    return GameResult(
+        matrix=matrix,
+        history=history,
+        final_scores=(p1_score, p2_score),
+        first_coop_run_start=coop_start,
+        avg_payoff_per_player=avg_per_player,
+    )
+
+
+def random_tragedy_matrix(min_val: int = 0, max_val: int = 10) -> PayoffMatrix:
+    """Generate a payoff matrix with a tragedy-of-the-commons / PD-like structure.
+
+    We enforce:
+    - (C,C) = (R,R)  with R relatively high
+    - (C,D) = (S,T), (D,C) = (T,S) (role symmetry)
+    - T > R       (temptation to defect is higher than mutual cooperation)
+    - R > P > S   (mutual cooperation > mutual defection > sucker)
+    - (D,D) is slightly asymmetric: (P+1, P) or (P, P+1), with P < R
+    All entries are integers in [min_val, max_val].
+    """
+    while True:
+        # Choose R relatively high (avoid trivial low-payoff games)
+        R = random.randint(max(min_val + 3, 0), max_val)  # at least 3 above min if possible
+
+        # Base P must be below R, and allow P+1 within range
+        if R - 1 < min_val or max_val < min_val + 1:
+            continue
+        P = random.randint(min_val, min(R - 1, max_val - 1))
+
+        # Temptation payoff T must be slightly greater than R,
+        # but not too large so that exploitation isn't overwhelmingly better
+        # than mutual cooperation.
+        if R + 1 > max_val:
+            continue
+        T = random.randint(R + 1, min(R + 2, max_val))
+
+        # Sucker payoff S must be below P
+        if P - 1 < min_val:
+            continue
+        S = random.randint(min_val, P - 1)
+
+        # Build entries
+        cc = (R, R)
+        cd = (S, T)
+        dc = (T, S)
+
+        # Make (D,D) slightly asymmetric around P
+        if random.random() < 0.5:
+            dd = (P + 1, P)
+        else:
+            dd = (P, P + 1)
+
+        # Sanity check range
+        if not (min_val <= dd[0] <= max_val and min_val <= dd[1] <= max_val):
+            continue
+
+        # Enforce that (C,C) + (D,D) has a higher total payoff
+        # than (C,D) + (D,C). Since (C,D) and (D,C) are (S,T) and (T,S),
+        # their totals are equal (S+T). Condition:
+        #   total(CC) + total(DD) > total(CD) + total(DC)
+        cc_total = cc[0] + cc[1]      # 2R
+        dd_total = dd[0] + dd[1]      # ~2P+1
+        cd_total = cd[0] + cd[1]      # S+T
+        dc_total = dc[0] + dc[1]      # S+T
+
+        if not (cc_total + dd_total > cd_total + dc_total):
+            continue
+
+        return {
+            (C, C): cc,
+            (C, D): cd,
+            (D, C): dc,
+            (D, D): dd,
+        }
+
+
+def search_best_matrices(
+    num_matrices: int = 500,
+    rounds: int = 100,
+    start_action: str = D,
+    noise_rate: float = 0.0,
+) -> List[GameResult]:
+    """Generate many payoff matrices and evaluate them.
+
+    Ranking rule:
+    - Primary: earliest first_coop_run_start (None treated as large)
+    - Secondary: highest avg_payoff_per_player
+    Returns the top results sorted by this rule.
+    """
+    results: List[GameResult] = []
+
+    for i in range(num_matrices):
+        matrix = random_tragedy_matrix()
+        result = run_game(matrix, rounds=rounds, start_action=start_action, noise_rate=noise_rate)
+        results.append(result)
+
+    def rank_key(res: GameResult):
+        coop_r = res.first_coop_run_start if res.first_coop_run_start is not None else 10 ** 9
+        return (coop_r, -res.avg_payoff_per_player)
+
+    results.sort(key=rank_key)
+    return results
+
+
+def print_matrix(label: str, matrix: PayoffMatrix) -> None:
+    print(label)
+    print("  (C, C):", matrix[(C, C)])
+    print("  (C, D):", matrix[(C, D)])
+    print("  (D, C):", matrix[(D, C)])
+    print("  (D, D):", matrix[(D, D)])
+
+
+def plot_best_matrix(matrix: PayoffMatrix, filename_prefix: str = "best_matrix") -> None:
+    """Create a scatter plot and a bar chart for a single 2x2 payoff matrix.
+
+    - Scatter: Player 1 payoff (x) vs Player 2 payoff (y) for CC, CD, DC, DD.
+    - Bar: total payoff (P1+P2) for each of CC, CD, DC, DD.
+    """
+
+    # Extract points
+    cc = matrix[(C, C)]
+    cd = matrix[(C, D)]
+    dc = matrix[(D, C)]
+    dd = matrix[(D, D)]
+
+    labels = ["CC", "CD", "DC", "DD"]
+    xs = [cc[0], cd[0], dc[0], dd[0]]
+    ys = [cc[1], cd[1], dc[1], dd[1]]
+
+    totals = [cc[0] + cc[1], cd[0] + cd[1], dc[0] + dc[1], dd[0] + dd[1]]
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+
+    # Scatter plot
+    plt.figure(figsize=(5, 5))
+    plt.scatter(xs, ys, color="blue")
+    for x, y, lab in zip(xs, ys, labels):
+        plt.annotate(lab, (x, y), textcoords="offset points", xytext=(5, 5))
+    plt.xlabel("Player 1 payoff")
+    plt.ylabel("Player 2 payoff")
+    plt.title("Payoffs for CC, CD, DC, DD")
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.tight_layout()
+    scatter_path = os.path.join(script_dir, f"{filename_prefix}_scatter.png")
+    plt.savefig(scatter_path)
+    plt.show()
+    plt.close()
+  # Bar chart of total payoffs
+    plt.figure(figsize=(5, 4))
+    plt.bar(labels, totals, color="skyblue")
+    plt.xlabel("Outcome")
+    plt.ylabel("Total payoff (P1+P2)")
+    plt.title("Total payoff by outcome")
+    plt.tight_layout()
+    bar_path = os.path.join(script_dir, f"{filename_prefix}_totals.png")
+    plt.savefig(bar_path)
+    plt.close()
+
+
+def plot_top_matrices_scatter(results: List[GameResult], filename: str = "top_matrices_scatter.png") -> None:
+    """Plot multiple payoff matrices on the same scatter plot.
+
+    Each matrix contributes four points (CC, CD, DC, DD) with its own color.
+    Annotation labels use the format '<rank>-<outcome>' like '1-CC'.
+    """
+
+    if not results:
+        return
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+
+    colors = ["red", "blue", "green", "orange", "purple", "brown", "cyan"]
+    plt.figure(figsize=(6, 6))
+
+    for idx, res in enumerate(results, start=1):
+        color = colors[(idx - 1) % len(colors)]
+        matrix = res.matrix
+        points = [
+            ("CC", matrix[(C, C)]),
+            ("CD", matrix[(C, D)]),
+            ("DC", matrix[(D, C)]),
+            ("DD", matrix[(D, D)]),
+        ]
+
+        for outcome_label, (x, y) in points:
+            plt.scatter(x, y, color=color)
+            plt.annotate(f"{idx}-{outcome_label}", (x, y), textcoords="offset points", xytext=(4, 4), fontsize=8)
+
+    plt.xlabel("Player 1 payoff")
+    plt.ylabel("Player 2 payoff")
+    plt.title("Payoff scatter for top matrices (rank-outcome)")
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.tight_layout()
+
+    out_path = os.path.join(script_dir, filename)
+    plt.savefig(out_path)
+    plt.show()
+    plt.close()
+
+
+def plot_payoff_difference(matrix: PayoffMatrix, filename: str = "best_matrix_payoff_diff.png") -> None:
+    """Bar chart of payoff difference P1-P2 for CC, CD, DC, DD for a single matrix."""
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+
+    cc = matrix[(C, C)]
+    cd = matrix[(C, D)]
+    dc = matrix[(D, C)]
+    dd = matrix[(D, D)]
+
+    labels = ["CC", "CD", "DC", "DD"]
+    diffs = [cc[0] - cc[1], cd[0] - cd[1], dc[0] - dc[1], dd[0] - dd[1]]
+
+    plt.figure(figsize=(5, 4))
+    plt.bar(labels, diffs, color="mediumpurple")
+    plt.axhline(0, color="black", linewidth=1)
+    plt.xlabel("Outcome")
+    plt.ylabel("Payoff difference (P1 - P2)")
+    plt.title("Payoff fairness by outcome")
+    plt.tight_layout()
+
+    out_path = os.path.join(script_dir, filename)
+    plt.savefig(out_path)
+    plt.show()
+    plt.close()
+
+
+def plot_avg_payoff_histogram(results: List[GameResult], filename: str = "avg_payoff_histogram.png") -> None:
+    """Histogram of avg_payoff_per_player across all matrices."""
+
+    if not results:
+        return
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+
+    avgs = [res.avg_payoff_per_player for res in results]
+
+    plt.figure(figsize=(6, 4))
+    plt.hist(avgs, bins=15, color="teal", edgecolor="black", alpha=0.7)
+    plt.xlabel("Average payoff per player")
+    plt.ylabel("Number of matrices")
+    plt.title("Distribution of average payoffs across matrices")
+    plt.tight_layout()
+
+    out_path = os.path.join(script_dir, filename)
+    plt.savefig(out_path)
+    plt.show()
+    plt.close()
+
+
+def plot_confusion_heatmap(matrix: PayoffMatrix, filename: str = "best_matrix_heatmap.png") -> None:
+    """Plot a 2x2 heatmap (confusion-map style) of total payoffs.
+
+    Rows: Player 1 action (C, D)
+    Columns: Player 2 action (C, D)
+    Cell values: total payoff = P1 + P2 for that outcome.
+    """
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+
+    # Build 2x2 matrix of totals
+    cc = matrix[(C, C)]
+    cd = matrix[(C, D)]
+    dc = matrix[(D, C)]
+    dd = matrix[(D, D)]
+
+    data = [
+        [cc[0] + cc[1], cd[0] + cd[1]],  # P1=C, P2=C/D
+        [dc[0] + dc[1], dd[0] + dd[1]],  # P1=D, P2=C/D
+    ]
+
+    fig, ax = plt.subplots(figsize=(4, 4))
+
+    # Custom colormap: low values near white, high values near deep blue,
+    # with several intermediate steps for a smoother fade
+    cmap = LinearSegmentedColormap.from_list(
+        "wb_smooth",
+        [
+            "white",        # lowest
+            "#e0f2ff",      # very light blue
+            "#a8d8ff",      # light blue
+            "#4f9dff",      # medium blue
+            "#0050a0",      # dark blue
+        ],
+        N=256,
+    )
+    im = ax.imshow(data, cmap=cmap, interpolation="bilinear")
+
+    # Tick labels
+    ax.set_xticks([0, 1])
+    ax.set_yticks([0, 1])
+    ax.set_xticklabels(["P2: C", "P2: D"])
+    ax.set_yticklabels(["P1: C", "P1: D"])
+
+    # Annotate values
+    for i in range(2):
+        for j in range(2):
+            ax.text(j, i, f"{data[i][j]}", ha="center", va="center", color="black")
+
+    ax.set_title("Total payoff heatmap (C/D vs C/D)")
+    fig.tight_layout()
+
+    out_path = os.path.join(script_dir, filename)
+    fig.savefig(out_path)
+    plt.show()
+    plt.close(fig)
+
+
+def plot_score_trajectory(result: GameResult, filename: str = "best_matrix_scores_over_time.png") -> None:
+    """Plot each player's cumulative score over time for one game result.
+
+    X-axis: round number
+    Y-axis: cumulative score for each player
+    """
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+
+    rounds = [step["round"] for step in result.history]
+    p1_scores = [step["p1_score"] for step in result.history]
+    p2_scores = [step["p2_score"] for step in result.history]
+
+    plt.figure(figsize=(7, 4))
+    plt.plot(rounds, p1_scores, label="Player 1 score", color="blue")
+    plt.plot(rounds, p2_scores, label="Player 2 score", color="orange")
+    plt.xlabel("Round")
+    plt.ylabel("Cumulative score")
+    plt.title("Score trajectory for best payoff matrix")
+    plt.legend()
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.tight_layout()
+
+    out_path = os.path.join(script_dir, filename)
+    plt.savefig(out_path)
+    plt.show()
+    plt.close()
+
+
+def main() -> None:
+    # Example search: 500 random tragedy-of-the-commons matrices,
+    # 100 rounds each, start from defection, no noise.
+    num_matrices = 500
+    rounds = 100
+    start_action = D
+    noise_rate = 0.0
+
+    print(f"Searching {num_matrices} tragedy-of-the-commons payoff matrices...")
+    results = search_best_matrices(
+        num_matrices=num_matrices,
+        rounds=rounds,
+        start_action=start_action,
+        noise_rate=noise_rate,
+    )
+
+    top_k = 5
+    print(f"\nTop {top_k} matrices (by earliest stable cooperation, then avg payoff):")
+    top_results = results[:top_k]
+    for idx, res in enumerate(top_results, start=1):
+        coop_r = res.first_coop_run_start
+        coop_str = "never" if coop_r is None else str(coop_r)
+        print(f"\n#{idx}:")
+        print_matrix("Payoff matrix:", res.matrix)
+        print(f"  First 5-run (C,C) round: {coop_str}")
+        print(f"  Final scores: {res.final_scores}")
+        print(f"  Avg payoff per player: {res.avg_payoff_per_player:.2f}")
+
+    # Also create a combined scatter plot for the top matrices
+    print("\nCreating combined scatter plot for top payoff matrices...")
+    plot_top_matrices_scatter(top_results, filename="top_payoff_matrices_scatter.png")
+
+    # And a confusion-style heatmap for the single best matrix
+    best = top_results[0]
+    print("Creating 2x2 heatmap (confusion map) for best payoff matrix...")
+    plot_confusion_heatmap(best.matrix, filename="best_payoff_matrix_heatmap.png")
+
+    # And a score trajectory line graph for the best matrix
+    print("Creating score trajectory graph for best payoff matrix...")
+    plot_score_trajectory(best, filename="best_payoff_matrix_scores.png")
+
+    # And a payoff difference bar chart (fairness) for the best matrix
+    print("Creating payoff difference bar chart for best payoff matrix...")
+    plot_payoff_difference(best.matrix, filename="best_payoff_matrix_payoff_diff.png")
+
+    # And a histogram of average payoffs across all matrices
+    print("Creating histogram of average payoffs across all matrices...")
+    plot_avg_payoff_histogram(results, filename="avg_payoff_histogram.png")
+
+    # Additionally, find matrices whose average payoff per player
+    # is closest to the cooperation payoff R in (C, C).
+    # This shows games where long-run outcomes are close to always cooperating.
+    print("\nFinding matrices with average payoff closest to their (C,C) payoff...")
+
+    def cc_closeness_key(res: GameResult):
+        R = res.matrix[(C, C)][0]  # (C,C) is symmetric so we use player 1's R
+        return abs(res.avg_payoff_per_player - R)
+
+    by_cc_closeness = sorted(results, key=cc_closeness_key)
+    close_k = 5
+    print(f"Top {close_k} matrices by closeness of avg payoff to (C,C) value:")
+    for idx, res in enumerate(by_cc_closeness[:close_k], start=1):
+        R = res.matrix[(C, C)][0]
+        diff = abs(res.avg_payoff_per_player - R)
+        coop_r = res.first_coop_run_start
+        coop_str = "never" if coop_r is None else str(coop_r)
+        print(f"\nCC-close #{idx}:")
+        print_matrix("Payoff matrix:", res.matrix)
+        print(f"  (C,C) payoff R: {R}")
+        print(f"  Avg payoff per player: {res.avg_payoff_per_player:.2f}")
+        # Success metric: (R - avg) / R. Smaller is better; 0 means avg == R.
+        success = (R - res.avg_payoff_per_player) / R if R != 0 else 0.0
+        print(f"  |Avg - R|: {diff:.2f}")
+        print(f"  Success metric (R-Avg)/R: {success:.3f}")
+        print(f"  First 5-run (C,C) round: {coop_str}")
+
+
+if __name__ == "__main__":
+    main()
+ 
