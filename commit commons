@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tragedy of the Commons Simulation</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --blue: #3b82f6;
+      --yellow: #eab308;
+      --accent: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.5;
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    header {
+      max-width: 1200px;
+      margin: 0 auto 24px;
+    }
+
+    h1 {
+      font-size: 1.8rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      max-width: 800px;
+    }
+
+    .controls {
+      max-width: 1200px;
+      margin: 0 auto 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: flex-end;
+    }
+
+    .control-group {
+      background: var(--panel);
+      padding: 16px;
+      border-radius: 12px;
+      flex: 1 1 200px;
+      min-width: 200px;
+    }
+
+    .control-group label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .control-group input[type="range"] {
+      width: 100%;
+      margin-bottom: 4px;
+    }
+
+    .control-group .value {
+      font-size: 0.9rem;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .control-group small {
+      display: block;
+      color: var(--muted);
+      font-size: 0.75rem;
+      margin-top: 4px;
+    }
+
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 12px 20px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.15s;
+    }
+
+    button:hover {
+      opacity: 0.92;
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--green);
+      color: #052e16;
+    }
+
+    .btn-secondary {
+      background: var(--blue);
+      color: white;
+    }
+
+    .btn-danger {
+      background: var(--red);
+      color: white;
+    }
+
+    .simulations {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
+      gap: 24px;
+    }
+
+    .sim-card {
+      background: var(--panel);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .sim-card h2 {
+      font-size: 1.2rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-weight: 700;
+    }
+
+    .badge-cooperative {
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--green);
+    }
+
+    .badge-anonymous {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--red);
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .metric {
+      background: var(--panel-2);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .metric-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .metric-label {
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-top: 4px;
+    }
+
+    .chart-container {
+      position: relative;
+      width: 100%;
+      height: 220px;
+      background: var(--panel-2);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .status-message {
+      font-size: 0.95rem;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+    }
+
+    .status-message.collapsed {
+      background: rgba(239, 68, 68, 0.15);
+      color: #fecaca;
+    }
+
+    .status-message.stable {
+      background: rgba(34, 197, 94, 0.15);
+      color: #bbf7d0;
+    }
+
+    .legend {
+      display: flex;
+      gap: 16px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .dot-green {
+      background: var(--green);
+    }
+
+    .dot-red {
+      background: var(--red);
+    }
+
+    .dot-blue {
+      background: var(--blue);
+    }
+
+    .dot-yellow {
+      background: var(--yellow);
+    }
+
+    .footer-note {
+      max-width: 1200px;
+      margin: 24px auto 0;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    @media (max-width: 640px) {
+      .simulations {
+        grid-template-columns: 1fr;
+      }
+
+      .metrics {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Tragedy of the Commons</h1>
+    <p class="subtitle">
+      Compare how a small group of 5 faces accountability and keeps a shared resource alive,
+      while a large anonymous group over-harvests and collapses it.
+    </p>
+  </header>
+
+  <div class="controls">
+    <div class="control-group">
+      <label for="smallGroupSize">Small group size</label>
+      <input id="smallGroupSize" type="range" min="3" max="8" value="5">
+      <div class="value" id="smallGroupSizeValue">5 people</div>
+      <small>Everyone knows each other; defection is remembered.</small>
+    </div>
+    <div class="control-group">
+      <label for="largeGroupSize">Large group size</label>
+      <input id="largeGroupSize" type="range" min="15" max="60" value="30">
+      <div class="value" id="largeGroupSizeValue">30 people</div>
+      <small>Defectors are anonymous and face little social cost.</small>
+    </div>
+    <div class="control-group">
+      <label for="rounds">Maximum rounds</label>
+      <input id="rounds" type="range" min="50" max="300" value="100">
+      <div class="value" id="roundsValue">100 rounds</div>
+    </div>
+    <button class="btn-primary" id="runBtn">Run Simulation</button>
+    <button class="btn-secondary" id="resetBtn">Reset</button>
+  </div>
+
+  <div class="simulations">
+    <div class="sim-card">
+      <h2>
+        Small Group
+        <span class="badge badge-cooperative">High Accountability</span>
+      </h2>
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-value" id="smallRounds">0</div>
+          <div class="metric-label">Rounds lasted</div>
+        </div>
+        <div class="metric">
+          <div class="metric-value" id="smallResource">0</div>
+          <div class="metric-label">Resource units</div>
+        </div>
+        <div class="metric">
+          <div class="metric-value" id="smallDefectRate">0%</div>
+          <div class="metric-label">Defection rate</div>
+        </div>
+      </div>
+      <div class="chart-container">
+        <canvas id="smallChart"></canvas>
+      </div>
+      <div class="status-message" id="smallStatus">Ready to run.</div>
+      <div class="legend">
+        <span><span class="dot dot-green"></span>Resource</span>
+        <span><span class="dot dot-red"></span>Collapse threshold</span>
+        <span><span class="dot dot-blue"></span>Avg harvest</span>
+      </div>
+    </div>
+
+    <div class="sim-card">
+      <h2>
+        Large Group
+        <span class="badge badge-anonymous">Low Accountability</span>
+      </h2>
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-value" id="largeRounds">0</div>
+          <div class="metric-label">Rounds lasted</div>
+        </div>
+        <div class="metric">
+          <div class="metric-value" id="largeResource">0</div>
+          <div class="metric-label">Resource units</div>
+        </div>
+        <div class="metric">
+          <div class="metric-value" id="largeDefectRate">0%</div>
+          <div class="metric-label">Defection rate</div>
+        </div>
+      </div>
+      <div class="chart-container">
+        <canvas id="largeChart"></canvas>
+      </div>
+      <div class="status-message" id="largeStatus">Ready to run.</div>
+      <div class="legend">
+        <span><span class="dot dot-green"></span>Resource</span>
+        <span><span class="dot dot-red"></span>Collapse threshold</span>
+        <span><span class="dot dot-blue"></span>Avg harvest</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="footer-note">
+    <strong>How it works:</strong> Each round, agents choose a sustainable harvest or a greedy one.
+    In the small group, each defection is visible and lowers the agent’s reputation, causing others to defect back.
+    In the large group, defectors blend in, so trust erodes and the resource collapses.
+  </p>
+
+  <script>
+    const CONFIG = {
+      startResource: 1000,
+      regrowthRate: 0.08,
+      sustainableHarvest: 12,
+      greedyHarvest: 30,
+      collapseThreshold: 10,
+      // probability a “rational” agent defects when resource looks healthy
+      baseDefectProbability: 0.15,
+      // reputation penalty for defection in small group
+      reputationPenalty: 0.18,
+      // reputation gain for cooperation in small group
+      reputationGain: 0.06,
+      // small group remembers defections, so others retaliate
+      retaliationThreshold: 0.35,
+      // in large group, anonymity means no retaliation and higher social discount
+      anonymityBoost: 0.25,
+      // agents worry more about future when resource is low
+      scarcityFactor: 0.04,
+      // max resource cap
+      maxResource: 1200,
+      // small chance of pure error / random greedy act
+      noise: 0.02
+    };
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    function setupCanvas(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      return { ctx, width: rect.width, height: rect.height };
+    }
+
+    function drawChart(canvas, history, resource) {
+      const { ctx, width, height } = setupCanvas(canvas);
+      ctx.clearRect(0, 0, width, height);
+
+      const pad = { top: 24, right: 24, bottom: 28, left: 44 };
+      const chartW = width - pad.left - pad.right;
+      const chartH = height - pad.top - pad.bottom;
+
+      const maxRounds = Math.max(history.length, 1);
+      const maxY = Math.max(CONFIG.maxResource, ...history.map((h) => h.resource));
+
+      function x(i) {
+        return pad.left + (i / (maxRounds - 1 || 1)) * chartW;
+      }
+      function y(v) {
+        return pad.top + chartH - (v / maxY) * chartH;
+      }
+
+      // grid lines
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.15)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const yy = pad.top + (i / 4) * chartH;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, yy);
+        ctx.lineTo(width - pad.right, yy);
+        ctx.stroke();
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '11px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(Math.round(maxY * (1 - i / 4)), pad.left - 8, yy);
+      }
+
+      // x-axis labels
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('Round 0', pad.left, height - pad.bottom + 8);
+      ctx.fillText(`Round ${maxRounds - 1}`, width - pad.right, height - pad.bottom + 8);
+
+      // collapse threshold
+      ctx.strokeStyle = '#ef4444';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y(CONFIG.collapseThreshold));
+      ctx.lineTo(width - pad.right, y(CONFIG.collapseThreshold));
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // resource area
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y(history[0].resource));
+      for (let i = 1; i < history.length; i++) {
+        ctx.lineTo(x(i), y(history[i].resource));
+      }
+      ctx.lineTo(x(history.length - 1), pad.top + chartH);
+      ctx.lineTo(pad.left, pad.top + chartH);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + chartH);
+      grad.addColorStop(0, 'rgba(34, 197, 94, 0.45)');
+      grad.addColorStop(1, 'rgba(34, 197, 94, 0.05)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y(history[0].resource));
+      for (let i = 1; i < history.length; i++) {
+        ctx.lineTo(x(i), y(history[i].resource));
+      }
+      ctx.stroke();
+
+      // avg harvest line
+      ctx.strokeStyle = '#3b82f6';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y(history[0].avgHarvest));
+      for (let i = 1; i < history.length; i++) {
+        ctx.lineTo(x(i), y(history[i].avgHarvest));
+      }
+      ctx.stroke();
+    }
+
+    function createAgents(count, anonymous) {
+      const agents = [];
+      for (let i = 0; i < count; i++) {
+        agents.push({
+          id: i,
+          reputation: 0.5,
+          lastAction: 'cooperate',
+          anonymous
+        });
+      }
+      return agents;
+    }
+
+    function decide(agent, resource, groupDefectRate, isAnonymous) {
+      const scarcity = 1 - Math.min(1, resource / CONFIG.maxResource);
+      // cooperate more when resource is scarce
+      let cooperateBias = 0.35 + scarcity * 0.45;
+
+      if (!isAnonymous) {
+        // reputation matters: agents want to keep a good reputation
+        // low reputation means others are already defecting against them
+        cooperateBias += (agent.reputation - 0.5) * 0.4;
+        // if they are known defectors, they expect retaliation
+        if (agent.reputation < CONFIG.retaliationThreshold) {
+          cooperateBias += 0.2;
+        }
+      } else {
+        // anonymity removes reputation incentive and adds social discount
+        cooperateBias -= CONFIG.anonymityBoost;
+        // in large groups, seeing others defect makes defection look safer
+        cooperateBias -= groupDefectRate * 0.35;
+      }
+
+      // random noise
+      if (Math.random() < CONFIG.noise) {
+        return 'defect';
+      }
+
+      const p = Math.max(0, Math.min(1, CONFIG.baseDefectProbability - cooperateBias + Math.random() * 0.08));
+      return Math.random() < p ? 'defect' : 'cooperate';
+    }
+
+    function updateReputation(agent, action, groupSize) {
+      if (agent.anonymous) {
+        // no one remembers, but agent still tracks their own guilt mildly
+        agent.reputation = Math.max(0, agent.reputation - (action === 'defect' ? 0.01 : 0));
+        return;
+      }
+      if (action === 'defect') {
+        agent.reputation = Math.max(0, agent.reputation - CONFIG.reputationPenalty);
+      } else {
+        agent.reputation = Math.min(1, agent.reputation + CONFIG.reputationGain);
+      }
+    }
+
+    async function runSimulation(groupSize, isAnonymous, canvasId, metricsIds, statusId) {
+      const agents = createAgents(groupSize, isAnonymous);
+      let resource = CONFIG.startResource;
+      const history = [{ resource, avgHarvest: 0, defectRate: 0 }];
+      let rounds = 0;
+      let totalDefectRate = 0;
+      let collapsed = false;
+
+      const chartEl = document.getElementById(canvasId);
+      const statusEl = document.getElementById(statusId);
+      const roundsEl = document.getElementById(metricsIds.rounds);
+      const resourceEl = document.getElementById(metricsIds.resource);
+      const defectRateEl = document.getElementById(metricsIds.defectRate);
+
+      const maxRounds = parseInt(document.getElementById('rounds').value, 10);
+
+      for (let round = 1; round <= maxRounds; round++) {
+        const groupDefectRate = round === 1 ? 0 : history[round - 1].defectRate;
+        const actions = [];
+        let totalHarvest = 0;
+
+        for (const agent of agents) {
+          const action = decide(agent, resource, groupDefectRate, isAnonymous);
+          agent.lastAction = action;
+          actions.push(action);
+          const harvest = action === 'defect' ? CONFIG.greedyHarvest : CONFIG.sustainableHarvest;
+          totalHarvest += harvest;
+          updateReputation(agent, action, groupSize);
+        }
+
+        const actualHarvest = Math.min(totalHarvest, resource);
+        resource -= actualHarvest;
+
+        // regrowth
+        resource += resource * CONFIG.regrowthRate;
+        resource = Math.min(resource, CONFIG.maxResource);
+
+        const defectRate = actions.filter((a) => a === 'defect').length / actions.length;
+        totalDefectRate += defectRate;
+        history.push({
+          resource,
+          avgHarvest: actualHarvest / groupSize,
+          defectRate
+        });
+
+        rounds = round;
+        roundsEl.textContent = round;
+        resourceEl.textContent = Math.round(resource);
+        defectRateEl.textContent = Math.round(defectRate * 100) + '%';
+        drawChart(chartEl, history, resource);
+
+        if (resource <= CONFIG.collapseThreshold) {
+          collapsed = true;
+          statusEl.className = 'status-message collapsed';
+          statusEl.textContent = `Resource collapsed after ${round} rounds. The group over-harvested the commons.`;
+          break;
+        }
+
+        if (round % 2 === 0) {
+          await sleep(12);
+        }
+      }
+
+      if (!collapsed) {
+        const avgDefect = totalDefectRate / rounds;
+        statusEl.className = 'status-message stable';
+        if (avgDefect < 0.15) {
+          statusEl.textContent = `Resource stayed stable. Cooperation held because everyone could see who was defecting.`;
+        } else {
+          statusEl.textContent = `Resource survived to round ${rounds}, but high defection means it remains fragile.`;
+        }
+      }
+
+      return { history, collapsed };
+    }
+
+    let isRunning = false;
+
+    async function runBoth() {
+      if (isRunning) return;
+      isRunning = true;
+      document.getElementById('runBtn').disabled = true;
+      document.getElementById('runBtn').textContent = 'Running...';
+      document.getElementById('resetBtn').disabled = true;
+
+      const smallSize = parseInt(document.getElementById('smallGroupSize').value, 10);
+      const largeSize = parseInt(document.getElementById('largeGroupSize').value, 10);
+
+      document.getElementById('smallStatus').className = 'status-message';
+      document.getElementById('smallStatus').textContent = 'Running...';
+      document.getElementById('largeStatus').className = 'status-message';
+      document.getElementById('largeStatus').textContent = 'Running...';
+
+      await Promise.all([
+        runSimulation(smallSize, false, 'smallChart', {
+          rounds: 'smallRounds',
+          resource: 'smallResource',
+          defectRate: 'smallDefectRate'
+        }, 'smallStatus'),
+        runSimulation(largeSize, true, 'largeChart', {
+          rounds: 'largeRounds',
+          resource: 'largeResource',
+          defectRate: 'largeDefectRate'
+        }, 'largeStatus')
+      ]);
+
+      isRunning = false;
+      document.getElementById('runBtn').disabled = false;
+      document.getElementById('runBtn').textContent = 'Run Simulation';
+      document.getElementById('resetBtn').disabled = false;
+    }
+
+    function reset() {
+      if (isRunning) return;
+      const smallChart = document.getElementById('smallChart');
+      const largeChart = document.getElementById('largeChart');
+      const { ctx: sCtx, width: sW, height: sH } = setupCanvas(smallChart);
+      sCtx.clearRect(0, 0, sW, sH);
+      const { ctx: lCtx, width: lW, height: lH } = setupCanvas(largeChart);
+      lCtx.clearRect(0, 0, lW, lH);
+
+      document.getElementById('smallRounds').textContent = '0';
+      document.getElementById('smallResource').textContent = '0';
+      document.getElementById('smallDefectRate').textContent = '0%';
+      document.getElementById('largeRounds').textContent = '0';
+      document.getElementById('largeResource').textContent = '0';
+      document.getElementById('largeDefectRate').textContent = '0%';
+      document.getElementById('smallStatus').className = 'status-message';
+      document.getElementById('smallStatus').textContent = 'Ready to run.';
+      document.getElementById('largeStatus').className = 'status-message';
+      document.getElementById('largeStatus').textContent = 'Ready to run.';
+    }
+
+    function updateLabels() {
+      document.getElementById('smallGroupSizeValue').textContent =
+        document.getElementById('smallGroupSize').value + ' people';
+      document.getElementById('largeGroupSizeValue').textContent =
+        document.getElementById('largeGroupSize').value + ' people';
+      document.getElementById('roundsValue').textContent =
+        document.getElementById('rounds').value + ' rounds';
+    }
+
+    document.getElementById('smallGroupSize').addEventListener('input', updateLabels);
+    document.getElementById('largeGroupSize').addEventListener('input', updateLabels);
+    document.getElementById('rounds').addEventListener('input', updateLabels);
+    document.getElementById('runBtn').addEventListener('click', runBoth);
+    document.getElementById('resetBtn').addEventListener('click', reset);
+
+    window.addEventListener('resize', () => {
+      reset();
+    });
+
+    updateLabels();
+  </script>
+</body>
+</html>
